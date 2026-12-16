@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DOWNWIND — the wind carries your smell</title>
+<style>
+  html,body{margin:0;padding:0;background:#f7e8c3;font-family:Georgia,'Times New Roman',serif}
+  #wrap{width:1024px;margin:0 auto}
+  canvas{display:block;width:1024px;height:640px}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv" width="1024" height="640"></canvas></div>
+<script src="campaign.js"></script>
+<script>
+"use strict";
+var D = window.DOWNWIND, T = D.totals();
+var cv = document.getElementById("cv"), g = cv.getContext("2d");
+var shot = new URLSearchParams(location.search).get("shot");
+
+// Live state. The cover shot is market 8, Sella's Market, mid-crossing:
+// you carry $420 of saffron, the wind blows east, and your plume is
+// already reaching her lead hound behind the stalls.
+var S = D.freshState();
+S.purse = 260; S.heat = 18; S.suspicion = 0.46;
+var player = { x: 230, y: 364 };
+var guards = [
+  { kind: "sella",   x: 516, y: 256, label: "SELLA VANE · HOUNDMASTER", dir: 2.6 },
+  { kind: "hound",   x: 512, y: 364, label: "HOUND HAS YOUR SCENT", dir: 3.14 },
+  { kind: "hound",   x: 452, y: 478, label: "hound", dir: 3.6 },
+  { kind: "watcher", x: 196, y: 256, label: "watcher", dir: 0.35 },
+  { kind: "taster",  x: 320, y: 478, label: "taster", dir: 5.6 },
+  { kind: "fan-tender", x: 624, y: 306, label: "fan-tender", dir: 4.2 }
+];
+var msg = "Wind east 14kt — your smell reaches the hound. Cross upwind, or pay for smoke.";
+var windTimer = 6, bankedTotal = 640;
+
+if (shot === "2") { // spice smoke masks the plume
+  S = D.decide(S, 1); S.suspicion = 0.31;
+  player = { x: 356, y: 364 };
+  msg = "Spice smoke lit: plume cut to a whisper for 8s. Heat +6% — the keeper is coming.";
+}
+if (shot === "3") { // fish barrels open, hounds decoyed
+  S = D.decide(S, 2); S.suspicion = 0.58; S.heat = 32;
+  player = { x: 300, y: 250 };
+  guards[1].x = 470; guards[1].y = 452; guards[1].label = "HOUNDS ARGUE WITH THE FISH";
+  guards[2].x = 548; guards[2].y = 478;
+  msg = "Fish barrels open +$110: every hound hunts the docks. The taster knows better.";
+}
+if (shot === "4") { // gust turns the wind north, plume bends onto Sella
+  S = D.gust(D.gust(S, -1), -1); S.windKnots = 20; S.suspicion = 0.74;
+  player = { x: 470, y: 476 };
+  guards[0].label = "SELLA READ THE GUST FIRST";
+  guards[2].x = 372; guards[2].y = 478;
+  msg = "Gust! Wind north 20kt — your plume bends onto Sella. She read it before it landed.";
+}
+
+var INK = "#173f35", PAPER = "#fdf3d8", RED = "#c0392b", TEAL = "#177e70",
+    GOLD = "#e8a812", ORANGE = "#e86a17", CREAM = "#fff8e6";
+function rr(x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+function txt(s, x, y, size, color, bold, align) {
+  g.fillStyle = color; g.textAlign = align || "left"; g.textBaseline = "alphabetic";
+  g.font = (bold ? "bold " : "") + size + "px Georgia, serif";
+  g.fillText(s, x, y);
+}
+function pill(x, y, s, bg, fg) {
+  g.font = "bold 13px Georgia, serif";
+  var w = g.measureText(s).width + 18;
+  g.fillStyle = bg; rr(x, y, w, 22, 11); g.fill();
+  txt(s, x + 9, y + 16, 13, fg || "#fff", true);
+  return w;
+}
+
+// A market stall seen from above: striped awning, spice piles, counter.
+function stall(x, y, w, h, c1, c2, spice) {
+  g.fillStyle = "rgba(90,60,20,.25)"; rr(x + 4, y + 6, w, h, 6); g.fill();
+  for (var i = 0; i < 6; i++) {
+    g.fillStyle = i % 2 ? c1 : c2;
+    g.fillRect(x + i * w / 6, y, w / 6 + 1, h * 0.62);
+  }
+  g.fillStyle = "#8a5a2b"; g.fillRect(x, y + h * 0.62, w, h * 0.38);
+  for (var p = 0; p < 4; p++) {
+    var px = x + 16 + p * (w - 32) / 3, py = y + h * 0.8;
+    g.fillStyle = spice[p % spice.length];
+    g.beginPath(); g.arc(px, py, 11, 0, 7); g.fill();
+    g.fillStyle = "rgba(255,255,255,.35)";
+    g.beginPath(); g.arc(px - 3, py - 3, 4, 0, 7); g.fill();
+  }
+  g.strokeStyle = "rgba(60,35,10,.5)"; g.lineWidth = 1.5;
+  rr(x, y, w, h, 6); g.stroke();
+}
+
+function figure(x, y, coat, hat, label, ring) {
+  if (ring) {
+    g.strokeStyle = ring; g.lineWidth = 2.5; g.setLineDash([6, 5]);
+    g.beginPath(); g.arc(x, y, 24, 0, 7); g.stroke(); g.setLineDash([]);
+  }
+  g.fillStyle = "rgba(90,60,20,.3)";
+  g.beginPath(); g.ellipse(x + 3, y + 16, 13, 5, 0, 0, 7); g.fill();
+  g.fillStyle = coat; rr(x - 10, y - 8, 20, 26, 8); g.fill();
+  g.fillStyle = "#f2c894"; g.beginPath(); g.arc(x, y - 15, 8, 0, 7); g.fill();
+  g.fillStyle = hat; g.beginPath(); g.ellipse(x, y - 20, 13, 5, 0, 0, 7); g.fill();
+  g.fillRect(x - 7, y - 28, 14, 9);
+  if (label) {
+    g.font = "bold 12px Georgia, serif";
+    var w = g.measureText(label).width + 12;
+    g.fillStyle = "rgba(23,63,53,.92)"; rr(x - w / 2, y - 52, w, 19, 9); g.fill();
+    txt(label, x, y - 38, 12, "#ffe9a8", true, "center");
+  }
+}
+function hound(x, y, label, alert) {
+  g.strokeStyle = alert ? RED : "rgba(192,57,43,.45)";
+  g.lineWidth = 2; g.setLineDash([5, 6]);
+  g.beginPath(); g.arc(x, y, alert ? 58 : 44, 0, 7); g.stroke(); g.setLineDash([]);
+  g.fillStyle = "rgba(90,60,20,.3)";
+  g.beginPath(); g.ellipse(x + 3, y + 12, 18, 5, 0, 0, 7); g.fill();
+  g.fillStyle = "#7a4a21"; rr(x - 19, y - 8, 34, 16, 8); g.fill();
+  g.beginPath(); g.arc(x - 20, y - 8, 9, 0, 7); g.fill();       // head, nose west
+  g.fillStyle = "#5d3717"; rr(x - 32, y - 11, 12, 7, 3); g.fill(); // snout
+  g.strokeStyle = "#7a4a21"; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(x + 15, y - 6); g.quadraticCurveTo(x + 26, y - 16, x + 30, y - 8); g.stroke();
+  g.fillStyle = "#5d3717";
+  g.fillRect(x - 14, y + 7, 5, 9); g.fillRect(x + 8, y + 7, 5, 9);
+  if (alert) txt("!", x - 20, y - 26, 24, RED, true, "center");
+  if (label) {
+    g.font = "bold 12px Georgia, serif";
+    var w = g.measureText(label).width + 12;
+    g.fillStyle = alert ? RED : "rgba(23,63,53,.92)";
+    rr(x - w / 2, y - 50, w, 19, 9); g.fill();
+    txt(label, x, y - 36, 12, "#fff", true, "center");
+  }
+}
+
+// The scent plume: a widening ribbon of smell drifting downwind, drawn
+// over the stalls because smell does not respect awnings.
+function plume() {
+  var reach = Math.min(D.plumeReach(S), 430);
+  var wx = S.wind.x, wy = S.wind.y, px = -wy, py = wx;
+  var grad = g.createLinearGradient(player.x, player.y,
+    player.x + wx * reach, player.y + wy * reach);
+  grad.addColorStop(0, "rgba(232,106,23,.55)");
+  grad.addColorStop(1, "rgba(232,106,23,.04)");
+  g.fillStyle = grad;
+  g.beginPath();
+  g.moveTo(player.x, player.y);
+  g.lineTo(player.x + wx * reach + px * reach * 0.34, player.y + wy * reach + py * reach * 0.34);
+  g.lineTo(player.x + wx * reach - px * reach * 0.34, player.y + wy * reach - py * reach * 0.34);
+  g.closePath(); g.fill();
+  g.fillStyle = "rgba(232,106,23,.8)";
+  for (var i = 1; i <= 7; i++) {
+    var d = reach * i / 8, sway = Math.sin(i * 1.7) * d * 0.16;
+    g.beginPath();
+    g.arc(player.x + wx * d + px * sway, player.y + wy * d + py * sway,
+      3 + i * 1.6, 0, 7); g.fill();
+  }
+  var lx = player.x + wx * reach * 0.55, ly = player.y + wy * reach * 0.55 - 14;
+  g.font = "bold 13px Georgia, serif";
+  var label = "YOUR SMELL → " + D.plumeReach(S) + "px";
+  var w = g.measureText(label).width + 14;
+  g.fillStyle = ORANGE; rr(lx - w / 2, ly - 15, w, 21, 10); g.fill();
+  txt(label, lx, ly, 13, "#fff", true, "center");
+}
+
+function draw() {
+  g.fillStyle = PAPER; g.fillRect(0, 0, 1024, 640);
+  // Header: title, state chips
+  txt("DOWNWIND", 16, 58, 56, INK, true);
+  txt("noon market scent-stealth", 20, 82, 16, TEAL, false);
+  var cx = 430;
+  cx += pill(cx, 18, "MARKET 8/15 · SELLA'S MARKET", INK, "#ffe9a8") + 8;
+  cx += pill(cx, 18, "CARRYING $" + S.carried + " SAFFRON", RED) + 8;
+  pill(cx, 18, "PURSE $" + S.purse, TEAL);
+  cx = 430;
+  cx += pill(cx, 48, "WIND → " + (S.windLabel || "E") + " " + S.windKnots + "kt · GUST " + Math.ceil(windTimer) + "s", ORANGE) + 8;
+  cx += pill(cx, 48, "HEAT " + S.heat + "%", "#8a5a2b") + 8;
+  pill(cx, 48, "BANKED $" + bankedTotal, INK, "#ffe9a8");
+  // Headline band: decision + number + loss, one line
+  g.fillStyle = INK; g.fillRect(0, 94, 1024, 34);
+  txt("CROSS DOWNWIND AND SELLA'S HOUNDS SMELL YOU — CAUGHT DROPS THE $420 SAFFRON",
+    512, 117, 18, "#ffe9a8", true, "center");
+
+  // Yard
+  var YX = 14, YY = 136, YW = 668, YH = 366;
+  g.fillStyle = "#f3d9a0"; rr(YX, YY, YW, YH, 10); g.fill();
+  g.strokeStyle = "rgba(138,90,43,.35)"; g.lineWidth = 1;
+  for (var gx = YX + 44; gx < YX + YW; gx += 44) {
+    g.beginPath(); g.moveTo(gx, YY + 6); g.lineTo(gx, YY + YH - 6); g.stroke();
+  }
+  for (var gy = YY + 44; gy < YY + YH; gy += 44) {
+    g.beginPath(); g.moveTo(YX + 6, gy); g.lineTo(YX + YW - 6, gy); g.stroke();
+  }
+  // Wind streaks across the whole yard: the air itself is visible
+  g.strokeStyle = "rgba(23,126,112,.4)"; g.lineWidth = 2.5;
+  for (var sIdx = 0; sIdx < 6; sIdx++) {
+    var sy = YY + 36 + sIdx * 58, sx = YX + 30 + (sIdx % 3) * 190;
+    var ex = sx + S.wind.x * 74, ey = sy + S.wind.y * 74;
+    g.beginPath(); g.moveTo(sx, sy); g.lineTo(ex, ey); g.stroke();
+    g.beginPath();
+    g.moveTo(ex, ey);
+    g.lineTo(ex - S.wind.x * 12 - S.wind.y * 6, ey - S.wind.y * 12 + S.wind.x * 6);
+    g.moveTo(ex, ey);
+    g.lineTo(ex - S.wind.x * 12 + S.wind.y * 6, ey - S.wind.y * 12 - S.wind.x * 6);
+    g.stroke();
+  }
+  // Stalls
+  stall(36, 156, 150, 74, RED, CREAM, ["#e86a17", "#c0392b", "#e8a812", "#7a4a21"]);
+  stall(214, 156, 150, 74, TEAL, CREAM, ["#e8a812", "#177e70", "#e86a17", "#c0392b"]);
+  stall(392, 156, 150, 74, GOLD, CREAM, ["#c0392b", "#e8a812", "#7a4a21", "#e86a17"]);
+  stall(36, 268, 150, 74, TEAL, CREAM, ["#177e70", "#e8a812", "#c0392b", "#e86a17"]);
+  stall(392, 268, 150, 74, RED, CREAM, ["#e8a812", "#c0392b", "#e86a17", "#177e70"]);
+  stall(36, 388, 150, 74, GOLD, CREAM, ["#7a4a21", "#e86a17", "#e8a812", "#c0392b"]);
+  stall(214, 388, 150, 74, RED, CREAM, ["#c0392b", "#177e70", "#e8a812", "#e86a17"]);
+  stall(392, 388, 150, 74, TEAL, CREAM, ["#e86a17", "#e8a812", "#177e70", "#7a4a21"]);
+  txt("stalls hide you from eyes — never from noses", 348, 256, 14, "#8a5a2b", false, "center");
+  // Fish barrels + spice brazier, the two priced levers, drawn in-world
+  for (var b = 0; b < 3; b++) {
+    var bx = 596 + (b % 2) * 40, by = 396 + Math.floor(b / 2) * 44;
+    g.fillStyle = S.fishOpen ? "#5d8a7a" : "#8a5a2b";
+    g.beginPath(); g.arc(bx, by, 19, 0, 7); g.fill();
+    g.strokeStyle = "#5d3717"; g.lineWidth = 3;
+    g.beginPath(); g.arc(bx, by, 19, 0, 7); g.stroke();
+    g.beginPath(); g.arc(bx, by, 11, 0, 7); g.stroke();
+    if (S.fishOpen) txt("~", bx, by + 6, 22, "#dff5ec", true, "center");
+  }
+  txt(S.fishOpen ? "FISH OPEN +$110" : "fish barrels +$110", 618, 486, 13, S.fishOpen ? TEAL : "#8a5a2b", true, "center");
+  g.fillStyle = "#444"; g.beginPath(); g.arc(452, 252, 15, 0, 7); g.fill();
+  g.fillStyle = S.masked > 0 ? "#bbb" : ORANGE;
+  g.beginPath(); g.arc(452, 248, 10, 0, 7); g.fill();
+  if (S.masked > 0) {
+    g.fillStyle = "rgba(200,200,200,.55)";
+    for (var sm = 0; sm < 6; sm++) {
+      g.beginPath();
+      g.arc(player.x - 26 + sm * 11, player.y - 22 - (sm % 3) * 13, 17 - sm, 0, 7);
+      g.fill();
+    }
+  }
+  txt("$70", 452, 256, 11, "#fff", true, "center");
+  // EXIT gate, top right of the yard
+  g.fillStyle = TEAL; rr(586, 146, 84, 62, 8); g.fill();
+  txt("EXIT", 628, 176, 24, "#fff", true, "center");
+  txt(S.suspicion >= 0.85 ? "GATE KILLS" : "banks $540", 628, 196, 12, "#ffe9a8", true, "center");
+  // Watcher sight cone (sight is the lesser sense here)
+  var wch = guards[3];
+  g.fillStyle = "rgba(232,168,18,.20)";
+  g.beginPath(); g.moveTo(wch.x, wch.y);
+  g.arc(wch.x, wch.y, 98, wch.dir - 0.42, wch.dir + 0.42);
+  g.closePath(); g.fill();
+  // Plume over stalls, then actors
+  plume();
+  guards.forEach(function (gd) {
+    if (gd.kind === "hound") hound(gd.x, gd.y, gd.label, gd.label.length > 6);
+    else if (gd.kind === "sella") figure(gd.x, gd.y, RED, "#5d1010", gd.label, RED);
+    else figure(gd.x, gd.y, gd.kind === "watcher" ? "#31597a" : "#6b7a4a",
+      "#3d4a2a", gd.label, null);
+  });
+  // You, with the saffron sack
+  figure(player.x, player.y, TEAL, GOLD, "YOU · $" + S.carried + " SAFFRON", GOLD);
+  g.fillStyle = GOLD; rr(player.x + 10, player.y - 4, 15, 19, 5); g.fill();
+  txt("$", player.x + 17, player.y + 11, 13, "#7a4a00", true, "center");
+  // Suspicion meter inside the yard, bottom left
+  g.fillStyle = "rgba(23,63,53,.92)"; rr(24, 466, 252, 28, 8); g.fill();
+  txt("SUSPICION", 34, 485, 12, "#ffe9a8", true);
+  g.fillStyle = "#3d5a50"; rr(118, 474, 112, 12, 6); g.fill();
+  g.fillStyle = S.suspicion >= 0.85 ? RED : S.suspicion > 0.5 ? ORANGE : GOLD;
+  rr(118, 474, 112 * Math.min(1, S.suspicion), 12, 6); g.fill();
+  txt(Math.round(S.suspicion * 100) + "%", 238, 485, 13, "#fff", true);
+  g.strokeStyle = INK; g.lineWidth = 2.5; rr(YX, YY, YW, YH, 10); g.stroke();
+
+  // Right rail: wind, rules, roster, tools
+  var RX = 694, RW = 316;
+  g.fillStyle = CREAM; rr(RX, YY, RW, YH, 10); g.fill();
+  g.strokeStyle = INK; g.lineWidth = 2.5; rr(RX, YY, RW, YH, 10); g.stroke();
+  txt("THE WIND IS THE WALL", RX + 16, YY + 30, 19, INK, true);
+  // Compass
+  var ccx = RX + 52, ccy = YY + 82;
+  g.strokeStyle = TEAL; g.lineWidth = 2;
+  g.beginPath(); g.arc(ccx, ccy, 34, 0, 7); g.stroke();
+  txt("N", ccx, ccy - 40, 13, TEAL, true, "center");
+  g.strokeStyle = ORANGE; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(ccx - S.wind.x * 24, ccy - S.wind.y * 24);
+  g.lineTo(ccx + S.wind.x * 30, ccy + S.wind.y * 30); g.stroke();
+  g.fillStyle = ORANGE;
+  g.beginPath();
+  g.arc(ccx + S.wind.x * 32, ccy + S.wind.y * 32, 6, 0, 7); g.fill();
+  txt("blows " + (S.windLabel || "E") + " · " + S.windKnots + "kt", RX + 100, YY + 74, 17, ORANGE, true);
+  txt("your plume: " + D.plumeReach(S) + "px downwind", RX + 100, YY + 96, 15, INK, false);
+  txt("sneak ×0.62 · run ×1.45 · smoke ×0.18", RX + 100, YY + 116, 13, "#6b7a4a", false);
+  var ry = YY + 142;
+  ["Stalls block sight. Nothing blocks smell.",
+   "Hounds hunt upwind to the plume's source.",
+   "Sella smells ×2 and reads gusts early.",
+   "Caught drops everything you carry."].forEach(function (line) {
+    txt("• " + line, RX + 16, ry, 14.5, INK, false); ry += 19;
+  });
+  ry += 2;
+  txt("7 KINDS", RX + 16, ry, 15, TEAL, true);
+  txt("6 PRICED TOOLS", RX + 168, ry, 15, TEAL, true); ry += 18;
+  var kindNames = ["hound · scent", "watcher · sight", "fan-tender · wind",
+    "porter · dams wind", "spice-keeper", "taster · no decoys", "SELLA VANE ×2"];
+  kindNames.forEach(function (k, i) {
+    txt(k, RX + 16, ry + i * 15.5, 13, k.indexOf("SELLA") === 0 ? RED : INK,
+      k.indexOf("SELLA") === 0);
+  });
+  D.TOOLS.forEach(function (t, i) {
+    txt("$" + t.price + " " + t.name, RX + 168, ry + i * 15.5, 13, INK, false);
+  });
+  txt("1–6 buy · purse $" + S.purse, RX + 168, ry + 6 * 15.5, 13, TEAL, true);
+
+  txt("Markets 8 · 11 · 15 are Sella's. ★★★ = never smelled.", RX + 16, YY + YH - 14, 13, RED, true);
+
+  // Decision strip: numbered, priced, loss named
+  var DY = 512, boxes = [
+    { n: "1", t: "BURN SPICE SMOKE — $70", d: "plume cut 8s, keeper comes, heat +6%", c: TEAL },
+    { n: "2", t: "OPEN FISH BARRELS — +$110", d: "hounds hunt the docks, heat +14%", c: ORANGE },
+    { n: "3", t: "CROSS DOWNWIND AS-IS", d: "caught drops the $420 saffron", c: RED }
+  ];
+  boxes.forEach(function (b, i) {
+    var bx = 14 + i * 336;
+    g.fillStyle = "#fff"; rr(bx, DY, 324, 62, 10); g.fill();
+    g.strokeStyle = b.c; g.lineWidth = 3; rr(bx, DY, 324, 62, 10); g.stroke();
+    g.fillStyle = b.c; g.beginPath(); g.arc(bx + 28, DY + 31, 19, 0, 7); g.fill();
+    txt(b.n, bx + 28, DY + 39, 24, "#fff", true, "center");
+    txt(b.t, bx + 56, DY + 27, 16.5, INK, true);
+    txt(b.d, bx + 56, DY + 49, 13, "#5a4632", false);
+  });
+  // Footer spec strip + message/controls
+  g.fillStyle = INK; g.fillRect(0, 584, 1024, 56);
+  txt(T.markets + " MARKETS · " + T.wardens + " WARDENS · " + T.kinds +
+    " KINDS · " + T.tools + " TOOLS · " + T.stars + " STARS · $" +
+    T.silver.toLocaleString("en-US") + " SILVER",
+    512, 608, 19, "#ffe9a8", true, "center");
+  txt(msg + "   WASD move · Shift sneak · Space run · Q smoke · F fish · E exit",
+    512, 630, 13.5, "#cfe8dd", false, "center");
+}
+
+// --- Play -----------------------------------------------------------------
+var keys = {};
+addEventListener("keydown", function (e) {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === "q" || e.key === "Q") { S = D.decide(S, 1); msg = S.log[S.log.length - 1]; }
+  if (e.key === "f" || e.key === "F") { S = D.decide(S, 2); msg = S.log[S.log.length - 1]; }
+  if (e.key >= "1" && e.key <= "6") {
+    S = D.buyTool(S, D.TOOLS[Number(e.key) - 1].id);
+    msg = S.log[S.log.length - 1];
+  }
+  if (e.key === "e" || e.key === "E") {
+    if (player.x > 560 && player.y < 230) {
+      S = D.tryExit(S);
+      msg = S.log[S.log.length - 1];
+      if (!S.caught) bankedTotal = S.banked;
+    } else msg = "The EXIT gate is top-right — reach it unseen and unsmelled.";
+  }
+  if (e.key === "r" || e.key === "R") location.search = "";
+});
+addEventListener("keyup", function (e) { keys[e.key.toLowerCase()] = false; });
+
+var last = performance.now();
+function tick(now) {
+  var dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!shot) {
+    S.sneaking = !!keys["shift"];
+    S.running = !!keys[" "];
+    var sp = (S.sneaking ? 62 : S.running ? 196 : 122) * dt;
+    if (keys["a"] || keys["arrowleft"]) player.x -= sp;
+    if (keys["d"] || keys["arrowright"]) player.x += sp;
+    if (keys["w"] || keys["arrowup"]) player.y -= sp;
+    if (keys["s"] || keys["arrowdown"]) player.y += sp;
+    player.x = Math.max(34, Math.min(662, player.x));
+    player.y = Math.max(156, Math.min(482, player.y));
+    if (S.masked > 0) S.masked -= dt;
+    windTimer -= dt;
+    if (windTimer <= 0) {
+      S = D.gust(S, Math.random() < 0.5 ? 1 : -1);
+      windTimer = 9;
+      msg = S.log[S.log.length - 1] + " — your plume swings with it.";
+    }
+    var smelled = guards.some(function (gd) {
+      return (gd.kind === "hound" || gd.kind === "sella" || gd.kind === "taster") &&
+        D.smellsYou({ x: gd.x, y: gd.y, kind: gd.kind }, player, S.wind, S) &&
+        !(S.fishOpen && gd.kind === "hound");
+    });
+    S.smelled = smelled;
+    S.suspicion = Math.max(0, Math.min(1,
+      S.suspicion + (smelled ? 0.22 : -0.05) * dt));
+    if (S.suspicion >= 1 && !S.caught) {
+      S = D.tryExit(Object.assign({}, S, { seen: true }));
+      msg = "The hounds ran your plume to its source. " + S.log[S.log.length - 1];
+    }
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+draw();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
